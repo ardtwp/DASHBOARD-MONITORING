@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>DASHBOARD MONITORING</title>
-<meta name="claude:search" content="Halaman web laporan barang keluar dan dashboard stok NTE untuk gudang TAP SO INV Kelapa Gading. Ada dua tab: dashboard stok per jenis barang dan status SN per area, serta laporan pengeluaran dengan pilihan periode dan rincian per teknisi. Tampilan bersih biru tua dengan tabel dan grafik batang. Mirip dashboard inventori gudang atau laporan harian distribusi.">
+<meta name="robots" content="noindex"><meta name="claude:search" content="Halaman web laporan barang keluar dan dashboard stok NTE untuk gudang TAP SO INV Kelapa Gading. Ada dua tab: dashboard stok per jenis barang dan status SN per area, serta laporan pengeluaran dengan pilihan periode dan rincian per teknisi. Tampilan bersih biru tua dengan tabel dan grafik batang. Mirip dashboard inventori gudang atau laporan harian distribusi.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -32,7 +32,6 @@ button,input,select{font:inherit;color:inherit}
 :focus-visible{outline:2px solid var(--navy);outline-offset:2px}
 .wrap{max-width:1100px;margin:0 auto;padding:0 16px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
-#refreshBtn{display:none}
 </style>
 </head>
 <body>
@@ -284,23 +283,33 @@ async function loadSnapshot(){
           j.masuk.map(a=>({d:parseInt(a[0],10),p:a[1],s:a[2],a:a[3],sn:a[4]||''})));
   S.asOf=j.asOf;
 }
-async function fetchRange(mcp,range){
-  let res;
-  try{ res=await mcp.callTool(SERVER,'get_values',{spreadsheetId:SHEET_ID,range}); }
-  catch(e){ const srv=await mcp.server(SERVER); res=await srv.get_values({spreadsheetId:SHEET_ID,range}); }
-  let p=res&&res.payload!==undefined?res.payload:res;
-  if(typeof p==='string'){try{p=JSON.parse(p)}catch(e){}}
-  if(p&&Array.isArray(p.content)&&p.content[0]&&typeof p.content[0].text==='string'){try{p=JSON.parse(p.content[0].text)}catch(e){}}
-  return (p&&Array.isArray(p.values))?p.values:[];
+const CSV_BANTU='https://docs.google.com/spreadsheets/d/e/2PACX-1vRlHo3raWAwXGmJqWbRODmtK-pIWLQcnbBSJnLGgITlcZ5u4KSHjO1iPXQFSqmQcXmdZBWxWMeFKeX8/pub?gid=900002&single=true&output=csv', CSV_MON='https://docs.google.com/spreadsheets/d/e/2PACX-1vRlHo3raWAwXGmJqWbRODmtK-pIWLQcnbBSJnLGgITlcZ5u4KSHjO1iPXQFSqmQcXmdZBWxWMeFKeX8/pub?gid=786437250&single=true&output=csv';
+function parseCsv(t){
+  const rows=[]; let r=[],f='',q=false;
+  for(let i=0;i<t.length;i++){
+    const c=t[i];
+    if(q){ if(c==='"'){ if(t[i+1]==='"'){f+='"';i++;} else q=false; } else f+=c; }
+    else if(c==='"') q=true;
+    else if(c===','){ r.push(f); f=''; }
+    else if(c==='\n'){ r.push(f); rows.push(r); r=[]; f=''; }
+    else if(c!=='\r') f+=c;
+  }
+  if(f!==''||r.length){ r.push(f); rows.push(r); }
+  return rows;
 }
+async function getCsv(url){
+  const sep=url.includes('?')?'&':'?';
+  const res=await fetch(url+sep+'t='+Date.now(),{cache:'no-store'});
+  if(!res.ok) throw new Error('HTTP '+res.status);
+  return parseCsv(await res.text());
+}
+function whyFail(e){ return (!CSV_BANTU||!CSV_MON)?'alamat data Google Sheet belum diisi':'gagal membaca Google Sheet ('+String((e&&e.message)||e).slice(0,60)+')'; }
 async function loadLive(){
-  if(!S.mcp) S.mcp=await window.claude?.use?.('mcp');
-  if(!S.mcp) throw new Error('mcp tidak tersedia');
-  const [A,M]=await Promise.all([
-    fetchRange(S.mcp,"'Bantu Laporan'!A2:M6001"),
-    fetchRange(S.mcp,"'Monitoring SN TAP GBI'!G2:I6001")]);
-  if(!A.length||!M.length) throw new Error('data kosong');
-  const n=normalize(A,M); setData(n.K,n.M); S.liveAt=new Date(); S.src='live';
+  if(!CSV_BANTU||!CSV_MON) throw new Error('belum diisi');
+  const [A,M]=await Promise.all([getCsv(CSV_BANTU),getCsv(CSV_MON)]);
+  const a=A.slice(1), m=M.slice(1).map(r=>[r[6]||'',r[7]||'',r[8]||'']);
+  if(!a.some(r=>r.length>1)||!m.some(r=>r[1])) throw new Error('data kosong');
+  const n=normalize(a,m); setData(n.K,n.M); S.liveAt=new Date(); S.src='live';
 }
 
 /* ---------- hitungan ---------- */
@@ -478,7 +487,7 @@ function showTab(name){
 async function refresh(){
   const b=$('refreshBtn'); b.disabled=true; b.textContent='Memperbarui';
   try{ await loadLive(); P.shown=100; if(P.preset) setPreset(P.preset); renderAll(); }
-  catch(e){ $('srcText').textContent='Tidak tersambung ke Google Sheet, memakai data cadangan'; $('srcPill').className='pill snap'; }
+  catch(e){ $('srcText').textContent='Data cadangan '+(S.asOf?fmtLong(isoToSerial(S.asOf)):'')+' · '+whyFail(e); $('srcPill').className='pill snap'; }
   b.disabled=false; b.textContent='Perbarui';
 }
 function bind(){
@@ -516,7 +525,7 @@ function bind(){
   showTab(tab);
   try{ await loadSnapshot(); }catch(e){ $('srcText').textContent='Data cadangan tidak terbaca'; }
   if(S.K.length||S.M.length) renderAll();
-  loadLive().then(()=>{ if(P.preset) setPreset(P.preset); renderAll(); }).catch(()=>{ if(S.src!=='live') $('srcText').textContent=S.asOf?'Data cadangan '+fmtLong(isoToSerial(S.asOf)):'Data tidak tersedia'; });
+  loadLive().then(()=>{ if(P.preset) setPreset(P.preset); renderAll(); }).catch(e=>{ if(S.src!=='live') $('srcText').textContent=(S.asOf?'Data cadangan '+fmtLong(isoToSerial(S.asOf)):'Data tidak tersedia')+' · '+whyFail(e); });
 })();
 </script>
 </body>
