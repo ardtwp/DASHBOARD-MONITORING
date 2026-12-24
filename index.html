@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>DASHBOARD MONITORING</title>
-<meta name="robots" content="noindex"><meta name="claude:search" content="Halaman web laporan barang keluar dan dashboard stok NTE untuk gudang TAP SO INV Kelapa Gading. Ada dua tab: dashboard stok per jenis barang dan status SN per area, serta laporan pengeluaran dengan pilihan periode dan rincian per teknisi. Tampilan bersih biru tua dengan tabel dan grafik batang. Mirip dashboard inventori gudang atau laporan harian distribusi.">
+<link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#1f3864"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png"><meta name="mobile-web-app-capable" content="yes"><meta name="robots" content="noindex"><meta name="claude:search" content="Halaman web laporan barang keluar dan dashboard stok NTE untuk gudang TAP SO INV Kelapa Gading. Ada dua tab: dashboard stok per jenis barang dan status SN per area, serta laporan pengeluaran dengan pilihan periode dan rincian per teknisi. Tampilan bersih biru tua dengan tabel dan grafik batang. Mirip dashboard inventori gudang atau laporan harian distribusi.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -517,6 +517,7 @@ function bind(){
     saveCsv('rincian-barang-keluar.csv','\ufeff'+lines.join('\r\n'),$('copyMsg'));
   };
 }
+if('serviceWorker' in navigator&&location.protocol.startsWith('http')){ addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{})); }
 (async function start(){
   try{ const t=localStorage.getItem('wl-thr'); if(t!==null) $('thr').value=t; }catch(e){}
   bind();
