@@ -529,5 +529,12 @@ if('serviceWorker' in navigator&&location.protocol.startsWith('http')){ addEvent
   loadLive().then(()=>{ if(P.preset) setPreset(P.preset); renderAll(); }).catch(e=>{ if(S.src!=='live') $('srcText').textContent=(S.asOf?'Data cadangan '+fmtLong(isoToSerial(S.asOf)):'Data tidak tersedia')+' · '+whyFail(e); });
 })();
 </script>
+  <!-- Tombol Telegram mengambang -->
+<a href="https://t.me/arditmulder" target="_blank" rel="noopener" aria-label="Chat via Telegram"
+   style="position:fixed;right:20px;bottom:20px;width:56px;height:56px;border-radius:50%;background:#229ED9;display:flex;align-items:center;justify-content:center;box-shadow:0 4px 12px rgba(0,0,0,.3);z-index:9999">
+  <svg width="28" height="28" viewBox="0 0 24 24" fill="#fff" aria-hidden="true">
+    <path d="M2 11.5 21 3.5c.9-.4 1.7.3 1.4 1.5l-3.2 15c-.2 1-.9 1.3-1.8.8l-4.9-3.6-2.4 2.3c-.3.3-.5.5-1 .5l.4-5 9-8.2c.4-.4-.1-.6-.6-.2L6.800 13.600 2 12.100c-.9-.3-.9-.9 0-.6z"/>
+  </svg>
+</a>
 </body>
 </html>
