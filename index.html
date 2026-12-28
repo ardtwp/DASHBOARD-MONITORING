@@ -77,6 +77,7 @@ main.wrap{padding-top:20px;padding-bottom:40px}
       <button class="tab" role="tab" id="tab-stok" aria-selected="true" aria-controls="panel-stok" type="button">Dashboard stok</button>
       <button class="tab" role="tab" id="tab-laporan" aria-selected="false" aria-controls="panel-laporan" type="button">Laporan barang</button>
       <button class="tab" role="tab" id="tab-masuk" aria-selected="false" aria-controls="panel-masuk" type="button">Barang masuk</button>
+      <button class="tab" role="tab" id="tab-peringkat" aria-selected="false" aria-controls="panel-peringkat" type="button">Trend barang</button>
     </div>
   </nav>
 </aside>
@@ -283,11 +284,24 @@ td.wo{max-width:260px;overflow-wrap:anywhere;font-size:12.5px;color:var(--muted)
   </div>
 </section>
 
+<section class="panel" id="panel-peringkat" role="tabpanel" aria-labelledby="tab-peringkat" hidden>
+  <div class="card">
+    <div class="ctrl">
+      <label>Periode tanggal keluar<select id="rkP"><option value="all">Semua data</option><option value="m">Bulan terakhir di data</option><option value="7">7 hari terakhir di data</option></select></label>
+    </div>
+    <p class="hint" id="rkHint" style="margin:10px 0 0"></p>
+  </div>
+  <div class="card"><h2>Teknisi paling banyak mengambil barang</h2><div class="tw"><table id="rkAmbil"></table></div></div>
+  <div class="card"><h2>Teknisi paling banyak membawa barang (Carry by Technician)</h2><p class="hint">Barang yang sudah diambil pada periode ini dan belum terpasang.</p><div class="tw"><table id="rkBawa"></table></div></div>
+  <div class="card"><h2>Jenis barang paling banyak keluar</h2><div class="tw"><table id="rkJenis"></table></div></div>
+</section>
+
 </main>
 </div>
 </div>
 
 <style>
+@media (max-width:760px){.tablist{flex-wrap:wrap}.tab{flex:1 1 40%}}
 #rekap{display:none}
 @page{size:A4 portrait;margin:9mm}
 @media print{
@@ -451,6 +465,36 @@ function bindMasuk(){
       .concat(masukFilter().map(x=>[q(tgl(x.d)),q(x.p),tx(x.sn),q(x.ido),q(x.rid),q(stNama(x.s))].join(';')));
     saveCsv('barang-masuk.csv','\ufeff'+lines.join('\r\n'),$('inMsg'));
   };
+}
+
+/* ---------- peringkat ---------- */
+function renderPeringkat(){
+  const v=$('rkP').value, akhir=S.lastDay;
+  let awal=0;
+  if(v==='7') awal=akhir-6;
+  if(v==='m'){ const t=new Date((akhir-25569)*86400000); awal=akhir-t.getUTCDate()+1; }
+  const K=S.K.filter(x=>x.d>=awal&&x.d<=akhir);
+  $('rkHint').textContent=`${nf(K.length)} unit keluar${awal?' dari '+fmtLong(awal)+' sampai '+fmtLong(akhir):', sampai '+fmtLong(akhir)}.`;
+  const tambah=(o,k)=>{ o[k]=(o[k]||0)+1; };
+  const daftar=o=>Object.entries(o).sort((a,b)=>b[1]-a[1]).map(([k])=>esc(k)).join(', ');
+  const tek=rows=>{
+    const g=new Map();
+    for(const x of rows){
+      const nama=(x.t||'').trim().replace(/\s+/g,' ').toUpperCase()||'(TANPA NAMA)';
+      const r=g.get(nama)||{nama,n:0,area:{},seg:{}};
+      r.n++; tambah(r.area,x.a||'(kosong)'); tambah(r.seg,x.seg||'(kosong)'); g.set(nama,r);
+    }
+    return [...g.values()].sort((a,b)=>b.n-a.n||a.nama.localeCompare(b.nama));
+  };
+  const isiTek=(id,rows,judul)=>{
+    $(id).innerHTML=`<thead><tr><th>No</th><th>Teknisi</th><th>Area</th><th>Segmentasi</th><th class="num">${judul}</th></tr></thead><tbody>`+
+      (rows.map((r,i)=>`<tr><td>${i+1}</td><td><b>${esc(r.nama)}</b></td><td>${daftar(r.area)}</td><td>${daftar(r.seg)}</td><td class="num"><b>${nf(r.n)}</b></td></tr>`).join('')||'<tr><td colspan="5" class="empty">Tidak ada data.</td></tr>')+'</tbody>';
+  };
+  isiTek('rkAmbil',tek(K).slice(0,10),'Diambil');
+  isiTek('rkBawa',tek(K.filter(x=>x.s===CAR)).slice(0,10),'Dibawa');
+  const j={}; for(const x of K) tambah(j,x.p);
+  $('rkJenis').innerHTML='<thead><tr><th>No</th><th>Jenis barang</th><th class="num">Keluar</th><th class="num">Porsi</th></tr></thead><tbody>'+
+    (Object.entries(j).sort((a,b)=>b[1]-a[1]).map(([p,n],i)=>`<tr><td>${i+1}</td><td>${esc(p)}</td><td class="num"><b>${nf(n)}</b></td><td class="num">${(n/K.length*100).toFixed(1).replace('.',',')}%</td></tr>`).join('')||'<tr><td colspan="4" class="empty">Tidak ada data.</td></tr>')+'</tbody>';
 }
 
 /* ---------- hitungan ---------- */
@@ -663,9 +707,9 @@ function renderStatus(){
   if(S.src==='live'){pill.className='pill live'; const t=S.liveAt; txt.textContent='Langsung dari Google Sheet, '+String(t.getHours()).padStart(2,'0')+':'+String(t.getMinutes()).padStart(2,'0');}
   else {pill.className='pill snap'; txt.textContent=S.asOf?'Data cadangan '+fmtLong(isoToSerial(S.asOf)):'Memuat data';}
 }
-function renderAll(){ renderStatus(); renderStok(); renderMasuk(); if(!P.from) setPreset(P.preset); renderLaporan(); }
+function renderAll(){ renderStatus(); renderStok(); renderMasuk(); renderPeringkat(); if(!P.from) setPreset(P.preset); renderLaporan(); }
 function showTab(name){
-  for(const n of ['stok','laporan','masuk']){ $('panel-'+n).hidden=n!==name; $('tab-'+n).setAttribute('aria-selected',String(n===name)); }
+  for(const n of ['stok','laporan','masuk','peringkat']){ $('panel-'+n).hidden=n!==name; $('tab-'+n).setAttribute('aria-selected',String(n===name)); }
   try{ if(location.hash!=='#'+name) history.replaceState(null,'','#'+name); }catch(e){}
   try{ localStorage.setItem('wl-tab',name); }catch(e){}
 }
@@ -677,8 +721,8 @@ async function refresh(){
 }
 function bind(){
   bindDl(); getDl();
-  $('tab-stok').onclick=()=>showTab('stok'); $('tab-laporan').onclick=()=>showTab('laporan'); $('tab-masuk').onclick=()=>showTab('masuk'); bindMasuk();
-  addEventListener('hashchange',()=>{const h=location.hash.slice(1); if(h==='stok'||h==='laporan'||h==='masuk') showTab(h);});
+  $('tab-stok').onclick=()=>showTab('stok'); $('tab-laporan').onclick=()=>showTab('laporan'); $('tab-masuk').onclick=()=>showTab('masuk'); bindMasuk(); $('tab-peringkat').onclick=()=>showTab('peringkat'); $('rkP').onchange=renderPeringkat;
+  addEventListener('hashchange',()=>{const h=location.hash.slice(1); if(h==='stok'||h==='laporan'||h==='masuk'||h==='peringkat') showTab(h);});
   $('refreshBtn').onclick=refresh;
   $('thr').oninput=()=>{try{localStorage.setItem('wl-thr',$('thr').value)}catch(e){} renderStok();};
   for(const b of document.querySelectorAll('#presets .preset')) b.onclick=()=>{P.shown=100;setPreset(b.dataset.p);renderLaporan();};
@@ -710,7 +754,7 @@ if('serviceWorker' in navigator&&location.protocol.startsWith('http')){ addEvent
   try{ const t=localStorage.getItem('wl-thr'); if(t!==null) $('thr').value=t; }catch(e){}
   bind();
   let tab='stok'; try{ tab=localStorage.getItem('wl-tab')||'stok'; }catch(e){}
-  const h=location.hash.slice(1); if(h==='stok'||h==='laporan'||h==='masuk') tab=h;
+  const h=location.hash.slice(1); if(h==='stok'||h==='laporan'||h==='masuk'||h==='peringkat') tab=h;
   showTab(tab);
   try{ await loadSnapshot(); }catch(e){ $('srcText').textContent='Data cadangan tidak terbaca'; }
   if(S.K.length||S.M.length) renderAll();
