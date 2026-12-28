@@ -76,6 +76,7 @@ main.wrap{padding-top:20px;padding-bottom:40px}
     <div class="tablist" role="tablist">
       <button class="tab" role="tab" id="tab-stok" aria-selected="true" aria-controls="panel-stok" type="button">Dashboard stok</button>
       <button class="tab" role="tab" id="tab-laporan" aria-selected="false" aria-controls="panel-laporan" type="button">Laporan barang</button>
+      <button class="tab" role="tab" id="tab-masuk" aria-selected="false" aria-controls="panel-masuk" type="button">Barang masuk</button>
     </div>
   </nav>
 </aside>
@@ -255,6 +256,33 @@ td.wo{max-width:260px;overflow-wrap:anywhere;font-size:12.5px;color:var(--muted)
   </div>
 </section>
 
+<section class="panel" id="panel-masuk" role="tabpanel" aria-labelledby="tab-masuk" hidden>
+  <p id="inWarn" role="status" style="margin:0 0 14px;padding:10px 14px;border-radius:8px;background:var(--warn-bg)" hidden>No IDO dan RID belum tampil karena web belum membaca Google Sheet. Tunggu sebentar atau tekan Perbarui.</p>
+  <div class="tiles" id="inTiles"></div>
+  <div class="card">
+    <h2>Riwayat penerimaan</h2>
+    <p class="hint">Setiap baris adalah satu jenis barang dalam satu nomor IDO. Yang terbaru ada di atas.</p>
+    <div class="ctrl" style="margin-bottom:12px">
+      <label>Cari No IDO / RID<input type="search" id="inDoc" placeholder="Ketik nomor IDO atau RID"></label>
+    </div>
+    <div class="tw"><table id="tblTerima"></table></div>
+    <div class="more"><span id="inMoreA"></span><button class="btn" id="inBtnA" type="button" hidden>Tampilkan lebih banyak</button></div>
+  </div>
+  <div class="card">
+    <div class="cardhead">
+      <div><h2>Daftar Serial Number masuk</h2><p class="hint" id="inHint"></p></div>
+      <div><button class="btn" id="inCsv" type="button">Unduh Excel (CSV)</button><span class="msg" id="inMsg" role="status"></span></div>
+    </div>
+    <div class="ctrl" style="margin-bottom:12px">
+      <label>Cari SN / IDO / RID<input type="search" id="inQ" placeholder="Ketik untuk mencari"></label>
+      <label>Jenis barang<select id="inProd"><option value="">Semua jenis</option></select></label>
+      <label>Status sekarang<select id="inSt"><option value="">Semua status</option><option value="Available">Masih stok</option><option value="Carry by Technician">Dibawa teknisi</option><option value="Instaled">Terpasang</option></select></label>
+    </div>
+    <div class="tw"><table id="tblIn"></table></div>
+    <div class="more"><span id="inMoreB"></span><button class="btn" id="inBtnB" type="button" hidden>Tampilkan lebih banyak</button></div>
+  </div>
+</section>
+
 </main>
 </div>
 </div>
@@ -297,7 +325,7 @@ const MONTHS=['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov',
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const nf=n=>Number(n).toLocaleString('id-ID');
-const S={K:[],M:[],src:'snap',asOf:null,liveAt:null,mcp:null};
+const S={IN:null,K:[],M:[],src:'snap',asOf:null,liveAt:null,mcp:null};
 const P={from:0,to:0,preset:'last',q:'',st:'',prod:'',shown:100};
 
 /* ---------- tanggal ---------- */
@@ -354,7 +382,75 @@ async function loadLive(){
   const [A,M]=await Promise.all([getCsv(CSV_BANTU),getCsv(CSV_MON)]);
   const a=A.slice(1), m=M.slice(1).map(r=>[r[6]||'',r[7]||'',r[8]||'']);
   if(!a.some(r=>r.length>1)||!m.some(r=>r[1])) throw new Error('data kosong');
-  const n=normalize(a,m); setData(n.K,n.M); S.liveAt=new Date(); S.src='live';
+  const n=normalize(a,m); setData(n.K,n.M); S.IN=barisMasuk(M.slice(1),a); S.liveAt=new Date(); S.src='live';
+}
+
+/* ---------- barang masuk (sheet Monitoring SN TAP GBI) ---------- */
+function barisMasuk(rows,bantu){
+  const out=[];
+  rows.forEach((r,i)=>{
+    if(!r[7]) return;
+    const t=/^(\d{1,2})[-\/](\d{1,2})[-\/](\d{4})$/.exec((r[0]||'').trim());
+    const d=t?isoToSerial(t[3]+'-'+t[2].padStart(2,'0')+'-'+t[1].padStart(2,'0')):parseInt((bantu[i]||[])[3],10);
+    out.push({d:Number.isFinite(d)?d:0,ido:r[1]||'-',rid:r[2]||'-',p:r[6]||'-',sn:r[7],s:r[8]||''});
+  });
+  return out;
+}
+const IN={doc:'',q:'',p:'',s:'',a:30,b:100};
+const dataMasuk=()=>S.IN||S.M.map(x=>({d:x.d||0,ido:'-',rid:'-',p:x.p,sn:x.sn,s:x.s}));
+const tgl=d=>d?fmt(d):'-';
+const stNama=s=>s===AV?'Masih stok':s===CAR?'Dibawa teknisi':s===INS?'Terpasang':s;
+function masukFilter(){
+  const q=IN.q.trim().toLowerCase();
+  return dataMasuk().filter(x=>(!IN.p||x.p===IN.p)&&(!IN.s||x.s===IN.s)&&(!q||(x.sn+' '+x.ido+' '+x.rid).toLowerCase().includes(q))).sort((a,b)=>b.d-a.d);
+}
+function renderMasukSn(){
+  const rows=masukFilter(), show=rows.slice(0,IN.b);
+  const cls=s=>s===AV?'aman':s===CAR?'tipis':'';
+  $('inHint').textContent=`${nf(rows.length)} unit.`;
+  $('tblIn').innerHTML='<thead><tr><th>Tanggal masuk</th><th>Jenis barang</th><th>Serial number</th><th>No IDO</th><th>No RID</th><th>Status sekarang</th></tr></thead><tbody>'+
+    (show.map(x=>`<tr><td>${tgl(x.d)}</td><td>${esc(x.p)}</td><td class="sn">${esc(x.sn)}</td><td>${esc(x.ido)}</td><td>${esc(x.rid)}</td><td><span class="chip ${cls(x.s)}">${esc(stNama(x.s))}</span></td></tr>`).join('')||'<tr><td colspan="6" class="empty">Tidak ada yang cocok.</td></tr>')+'</tbody>';
+  $('inMoreB').textContent=rows.length>show.length?`Menampilkan ${nf(show.length)} dari ${nf(rows.length)}`:'';
+  $('inBtnB').hidden=rows.length<=show.length;
+}
+function renderTerima(){
+  const g=new Map();
+  for(const x of dataMasuk()){ const k=[x.d,x.ido,x.rid,x.p].join('|'); const r=g.get(k)||{d:x.d,ido:x.ido,rid:x.rid,p:x.p,n:0}; r.n++; g.set(k,r); }
+  const q=IN.doc.trim().toLowerCase();
+  const rows=[...g.values()].filter(r=>!q||(r.ido+' '+r.rid).toLowerCase().includes(q))
+    .sort((a,b)=>b.d-a.d||a.ido.localeCompare(b.ido)||a.p.localeCompare(b.p)), show=rows.slice(0,IN.a);
+  $('tblTerima').innerHTML='<thead><tr><th>Tanggal penerimaan</th><th>No IDO</th><th>No RID</th><th>Jenis barang</th><th class="num">Qty</th></tr></thead><tbody>'+
+    (show.map(r=>`<tr><td>${tgl(r.d)}</td><td>${esc(r.ido)}</td><td>${esc(r.rid)}</td><td>${esc(r.p)}</td><td class="num"><b>${nf(r.n)}</b></td></tr>`).join('')||'<tr><td colspan="5" class="empty">Tidak ada yang cocok.</td></tr>')+'</tbody>';
+  $('inMoreA').textContent=rows.length>show.length?`Menampilkan ${nf(show.length)} dari ${nf(rows.length)} baris`:'';
+  $('inBtnA').hidden=rows.length<=show.length;
+}
+function renderMasuk(){
+  $('inWarn').hidden=!!S.IN;
+  const all=dataMasuk();
+  const last=all.reduce((m,x)=>Math.max(m,x.d),0), idos=new Set(all.map(x=>x.ido).filter(v=>v!=='-')), prods=[...new Set(all.map(x=>x.p))].sort();
+  $('inTiles').innerHTML=
+    tile('t-sisa','Total unit diterima',nf(all.length),'Semua SN di sheet Monitoring')+
+    tile('','Jumlah penerimaan',S.IN?nf(idos.size):'-','nomor IDO')+
+    tile('','Jenis barang',nf(prods.length),'jenis')+
+    tile('','Penerimaan terakhir',nf(all.filter(x=>x.d===last).length),'unit pada '+(last?fmtLong(last):'-'));
+  renderTerima();
+  $('inProd').innerHTML='<option value="">Semua jenis</option>'+prods.map(p=>`<option value="${esc(p)}">${esc(p)}</option>`).join('');
+  IN.p=prods.includes(IN.p)?IN.p:''; $('inProd').value=IN.p;
+  renderMasukSn();
+}
+function bindMasuk(){
+  $('inQ').oninput=e=>{IN.q=e.target.value;IN.b=100;renderMasukSn();};
+  $('inProd').onchange=e=>{IN.p=e.target.value;IN.b=100;renderMasukSn();};
+  $('inSt').onchange=e=>{IN.s=e.target.value;IN.b=100;renderMasukSn();};
+  $('inBtnA').onclick=()=>{IN.a+=30;renderTerima();};
+  $('inDoc').oninput=e=>{IN.doc=e.target.value;IN.a=30;renderTerima();};
+  $('inBtnB').onclick=()=>{IN.b+=100;renderMasukSn();};
+  $('inCsv').onclick=()=>{
+    const q=v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"', tx=v=>'="'+String(v==null?'':v).replace(/"/g,'""')+'"';
+    const lines=[['Tanggal masuk','Jenis barang','Serial number','No IDO','No RID','Status sekarang'].map(q).join(';')]
+      .concat(masukFilter().map(x=>[q(tgl(x.d)),q(x.p),tx(x.sn),q(x.ido),q(x.rid),q(stNama(x.s))].join(';')));
+    saveCsv('barang-masuk.csv','\ufeff'+lines.join('\r\n'),$('inMsg'));
+  };
 }
 
 /* ---------- hitungan ---------- */
@@ -567,9 +663,9 @@ function renderStatus(){
   if(S.src==='live'){pill.className='pill live'; const t=S.liveAt; txt.textContent='Langsung dari Google Sheet, '+String(t.getHours()).padStart(2,'0')+':'+String(t.getMinutes()).padStart(2,'0');}
   else {pill.className='pill snap'; txt.textContent=S.asOf?'Data cadangan '+fmtLong(isoToSerial(S.asOf)):'Memuat data';}
 }
-function renderAll(){ renderStatus(); renderStok(); if(!P.from) setPreset(P.preset); renderLaporan(); }
+function renderAll(){ renderStatus(); renderStok(); renderMasuk(); if(!P.from) setPreset(P.preset); renderLaporan(); }
 function showTab(name){
-  for(const n of ['stok','laporan']){ $('panel-'+n).hidden=n!==name; $('tab-'+n).setAttribute('aria-selected',String(n===name)); }
+  for(const n of ['stok','laporan','masuk']){ $('panel-'+n).hidden=n!==name; $('tab-'+n).setAttribute('aria-selected',String(n===name)); }
   try{ if(location.hash!=='#'+name) history.replaceState(null,'','#'+name); }catch(e){}
   try{ localStorage.setItem('wl-tab',name); }catch(e){}
 }
@@ -581,8 +677,8 @@ async function refresh(){
 }
 function bind(){
   bindDl(); getDl();
-  $('tab-stok').onclick=()=>showTab('stok'); $('tab-laporan').onclick=()=>showTab('laporan');
-  addEventListener('hashchange',()=>{const h=location.hash.slice(1); if(h==='stok'||h==='laporan') showTab(h);});
+  $('tab-stok').onclick=()=>showTab('stok'); $('tab-laporan').onclick=()=>showTab('laporan'); $('tab-masuk').onclick=()=>showTab('masuk'); bindMasuk();
+  addEventListener('hashchange',()=>{const h=location.hash.slice(1); if(h==='stok'||h==='laporan'||h==='masuk') showTab(h);});
   $('refreshBtn').onclick=refresh;
   $('thr').oninput=()=>{try{localStorage.setItem('wl-thr',$('thr').value)}catch(e){} renderStok();};
   for(const b of document.querySelectorAll('#presets .preset')) b.onclick=()=>{P.shown=100;setPreset(b.dataset.p);renderLaporan();};
@@ -614,7 +710,7 @@ if('serviceWorker' in navigator&&location.protocol.startsWith('http')){ addEvent
   try{ const t=localStorage.getItem('wl-thr'); if(t!==null) $('thr').value=t; }catch(e){}
   bind();
   let tab='stok'; try{ tab=localStorage.getItem('wl-tab')||'stok'; }catch(e){}
-  const h=location.hash.slice(1); if(h==='stok'||h==='laporan') tab=h;
+  const h=location.hash.slice(1); if(h==='stok'||h==='laporan'||h==='masuk') tab=h;
   showTab(tab);
   try{ await loadSnapshot(); }catch(e){ $('srcText').textContent='Data cadangan tidak terbaca'; }
   if(S.K.length||S.M.length) renderAll();
