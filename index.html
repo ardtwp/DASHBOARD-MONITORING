@@ -579,7 +579,8 @@ function renderStok(){
     tile('t-sisa','Sisa stok gudang',nf(av),'Status Available')+
     tile('','Total barang masuk',nf(masuk),'Semua SN yang pernah diterima')+
     tile('','Total barang keluar',nf(ins+car),`Terpasang ${nf(ins)} · dibawa teknisi ${nf(car)}`)+
-    tile('t-dibawa','Dibawa teknisi',nf(car),'Sudah keluar, belum terpasang');
+    tile('t-dibawa','Dibawa teknisi',nf(car),'Sudah keluar, belum terpasang')+
+    tile('','Stok damage',RT.rows?nf(RT.rows.filter(rtStok).length):'-','Di gudang, belum dikirim ke RC');
   const thr=Math.max(0,parseInt($('thr').value,10)||0);
   const sev=r=>r.av===0?0:(r.av<=thr?1:2);
   rows.sort((a,b)=>b.av-a.av||b.masuk-a.masuk);
@@ -659,6 +660,8 @@ async function loadRetur(){
   }
 }
 const rtTunggu=x=>x.ket.toUpperCase().includes('MENUNGGU');
+const rtStok=x=>x.ket.toUpperCase().replace(/\s+/g,' ')==='STOK DAMAGE';
+const rtKirim=()=>(RT.rows||[]).filter(x=>!rtStok(x));
 function rtFilter(){
   const q=RT.q.trim().toLowerCase();
   return (RT.rows||[]).filter(x=>(!RT.i||x.ido===RT.i)&&(!RT.t||x.tj===RT.t)&&(!RT.k||x.ket===RT.k)&&(!q||(x.sn+' '+x.ido+' '+x.trx).toLowerCase().includes(q))).sort((a,b)=>b.d-a.d);
@@ -669,43 +672,46 @@ function rtUnduh(rows,name,msg='rtMsg'){
   const lines=[head.map(q).join(';')].concat(rows.map(x=>[q(x.tg),tx(x.sn),q(x.p),q(x.tj),q(x.ido),q(x.trx),q(x.st),q(x.ket)].join(';')));
   saveCsv(name,'\ufeff'+lines.join('\r\n'),$(msg));
 }
-function rtRekap(id,label,key){
-  const m=new Map();
-  for(const x of RT.rows){ const r=m.get(x[key])||{n:0,w:0}; r.n++; if(rtTunggu(x))r.w++; m.set(x[key],r); }
-  $(id).innerHTML=`<thead><tr><th>${label}</th><th class="num">Total</th><th class="num">Menunggu</th></tr></thead><tbody>`+
-    [...m].sort((a,b)=>b[1].n-a[1].n).map(([k,r])=>`<tr><td>${esc(k)}</td><td class="num">${nf(r.n)}</td><td class="num">${nf(r.w)}</td></tr>`).join('')+
-    `<tr class="tot"><td>TOTAL</td><td class="num">${nf(RT.rows.length)}</td><td class="num">${nf(RT.rows.filter(rtTunggu).length)}</td></tr></tbody>`;
+function rtRekap(id,label,key,rows,stok){
+  const hit=l=>[l.filter(rtStok).length,l.filter(x=>!rtStok(x)).length,l.filter(rtTunggu).length];
+  const m=new Map(); for(const x of rows){ if(!m.has(x[key])) m.set(x[key],[]); m.get(x[key]).push(x); }
+  const sel=v=>(stok?v:v.slice(1)).map(n=>`<td class="num">${nf(n)}</td>`).join('');
+  $(id).innerHTML=`<thead><tr><th>${label}</th>${stok?'<th class="num">Stok damage</th>':''}<th class="num">Dikirim</th><th class="num">Menunggu</th></tr></thead><tbody>`+
+    [...m].sort((a,b)=>b[1].length-a[1].length).map(([k,l])=>`<tr><td>${esc(k||'-')}</td>${sel(hit(l))}</tr>`).join('')+
+    `<tr class="tot"><td>TOTAL</td>${sel(hit(rows))}</tr></tbody>`;
 }
 function renderRetur(){
-  const all=RT.rows, w=all.filter(rtTunggu).length;
+  const all=RT.rows, kirim=rtKirim(), w=kirim.filter(rtTunggu).length, st=all.length-kirim.length;
   $('rtWarn').hidden=true;
   $('rtTiles').innerHTML=
-    tile('t-sisa','Total dikirim ke RC',nf(all.length),'unit')+
-    tile('','Sudah di pick up',nf(all.length-w),'unit')+
+    tile('t-dibawa','Stok damage di gudang',nf(st),'Belum dikirim ke RC')+
+    tile('t-sisa','Total dikirim ke RC',nf(kirim.length),'unit')+
+    tile('','Sudah di pick up',nf(kirim.length-w),'unit')+
     tile('t-dibawa','Menunggu pick up',nf(w),'unit')+
-    tile('','Jumlah IDO',nf(new Set(all.map(x=>x.ido)).size),'nomor');
-  rtRekap('rtJenis','Jenis barang','p'); rtRekap('rtTuju','Tujuan','tj');
+    tile('','Jumlah IDO',nf(new Set(kirim.map(x=>x.ido).filter(Boolean)).size),'nomor');
+  renderStok();
+  rtRekap('rtJenis','Jenis barang','p',all,true); rtRekap('rtTuju','Tujuan','tj',kirim,false);
   renderRtIdo(); renderRtDl();
   for(const [id,key,semua,f] of [['rtI','ido','Semua IDO','i'],['rtT','tj','Semua tujuan','t'],['rtK','ket','Semua keterangan','k']]){
-    const v=[...new Set(all.map(x=>x[key]))].sort();
+    const v=[...new Set(all.map(x=>x[key]).filter(Boolean))].sort();
     if(!v.includes(RT[f])) RT[f]='';
     $(id).innerHTML=`<option value="">${semua}</option>`+v.map(o=>`<option value="${esc(o)}">${esc(o)}</option>`).join('');
     $(id).value=RT[f];
   }
   renderReturSn();
 }
-function rtDlRows(){ const t=$('rtDlT').value; return (RT.rows||[]).filter(x=>!t||x.tj===t).sort((a,b)=>b.d-a.d); }
+function rtDlRows(){ const t=$('rtDlT').value; return (t==='__stok'?(RT.rows||[]).filter(rtStok):rtKirim().filter(x=>!t||x.tj===t)).sort((a,b)=>b.d-a.d); }
 function renderRtDl(){
-  const lama=$('rtDlT').value, v=[...new Set(RT.rows.map(x=>x.tj))].sort();
-  $('rtDlT').innerHTML='<option value="">Semua tujuan (All)</option>'+v.map(o=>`<option value="${esc(o)}">${esc(o)}</option>`).join('');
-  $('rtDlT').value=v.includes(lama)?lama:'';
+  const lama=$('rtDlT').value, v=[...new Set(rtKirim().map(x=>x.tj).filter(Boolean))].sort();
+  $('rtDlT').innerHTML='<option value="">Semua tujuan (All)</option><option value="__stok">Stok damage di gudang</option>'+v.map(o=>`<option value="${esc(o)}">${esc(o)}</option>`).join('');
+  $('rtDlT').value=(lama==='__stok'||v.includes(lama))?lama:'';
   $('rtDlHint').textContent=`${nf(rtDlRows().length)} SN akan diunduh.`;
 }
 function renderRtIdo(){
   if(!RT.rows) return;
   const all=RT.rows, cari=$('rtCariIdo').value.trim().toLowerCase();
   const g=new Map();
-  for(const x of all){ const k=[x.ido,x.d,x.tj].join('|'); const r=g.get(k)||{x,rows:[]}; r.rows.push(x); g.set(k,r); }
+  for(const x of rtKirim()){ const k=[x.ido,x.d,x.tj].join('|'); const r=g.get(k)||{x,rows:[]}; r.rows.push(x); g.set(k,r); }
   let list=[...g.values()].sort((a,b)=>b.x.d-a.x.d||b.x.ido.localeCompare(a.x.ido));
   const kali=new Map(); for(const r of list) kali.set(r.x.ido,(kali.get(r.x.ido)||0)+1);
   list=list.filter(r=>r.x.ido.toLowerCase().includes(cari));
@@ -730,7 +736,7 @@ function bindRetur(){
   $('rtMore').onclick=()=>{RT.n+=100;renderReturSn();};
   $('rtCariIdo').oninput=renderRtIdo;
   $('rtDlT').onchange=()=>{ if(RT.rows) $('rtDlHint').textContent=`${nf(rtDlRows().length)} SN akan diunduh.`; };
-  $('rtDlBtn').onclick=()=>{ const t=$('rtDlT').value; if(RT.rows) rtUnduh(rtDlRows(),'sn-retur-'+(t?t.replace(/[^\w]+/g,'-'):'semua-tujuan')+'.csv','rtDlMsg'); };
+  $('rtDlBtn').onclick=()=>{ const t=$('rtDlT').value; if(RT.rows) rtUnduh(rtDlRows(),'sn-retur-'+(t==='__stok'?'stok-damage':t?t.replace(/[^\w]+/g,'-'):'semua-tujuan')+'.csv','rtDlMsg'); };
   $('rtCsv').onclick=()=>{ if(RT.rows) rtUnduh(rtFilter(),'sn-retur-rc.csv'); };
   $('refreshBtn').addEventListener('click',loadRetur);
 }
