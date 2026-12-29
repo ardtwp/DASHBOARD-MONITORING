@@ -315,7 +315,7 @@ td.wo{max-width:260px;overflow-wrap:anywhere;font-size:12.5px;color:var(--muted)
   </div>
   <div class="card">
     <h2>Daftar IDO</h2>
-    <p class="hint">Yang terbaru ada di atas. Tombol Unduh mengambil SN pada IDO tersebut saja.</p>
+    <p class="hint">Stok damage yang belum dikirim tampil paling atas, lalu IDO terbaru. Tombol Unduh mengambil SN pada baris tersebut saja.</p>
     <div class="ctrl" style="margin-bottom:12px">
       <label>Cari No IDO<input type="search" id="rtCariIdo" placeholder="Contoh: 202612-0008"></label>
     </div>
@@ -715,10 +715,16 @@ function renderRtIdo(){
   let list=[...g.values()].sort((a,b)=>b.x.d-a.x.d||b.x.ido.localeCompare(a.x.ido));
   const kali=new Map(); for(const r of list) kali.set(r.x.ido,(kali.get(r.x.ido)||0)+1);
   list=list.filter(r=>r.x.ido.toLowerCase().includes(cari));
+  // stok damage belum punya IDO: tampil paling atas, digabung per tujuan
+  const sd=new Map();
+  for(const x of all.filter(rtStok)){ const r=sd.get(x.tj)||{x,rows:[],stok:true}; if(x.d>r.x.d) r.x=x; r.rows.push(x); sd.set(x.tj,r); }
+  if('stok damage'.includes(cari)) list=[...sd.values(),...list];
   $('rtIdo').innerHTML='<thead><tr><th>Tanggal</th><th>No IDO</th><th>Tujuan</th><th class="num">Qty</th><th>Keterangan</th><th></th></tr></thead><tbody>'+
     list.map((r,i)=>{const n=r.rows.filter(rtTunggu).length;
-      return `<tr><td>${esc(r.x.tg)}</td><td>${esc(r.x.ido)}${kali.get(r.x.ido)>1?' <span class="chip tipis">nomor dipakai 2x, cek</span>':''}</td><td>${esc(r.x.tj)}</td><td class="num"><b>${nf(r.rows.length)}</b></td><td><span class="chip ${n?'habis':'aman'}">${n?'Menunggu pick up':'Sudah di pick up'}</span></td><td><button class="btn" type="button" data-i="${i}">Unduh</button></td></tr>`;}).join('')+(list.length?'':'<tr><td colspan="6" class="empty">IDO tidak ditemukan.</td></tr>')+'</tbody>';
-  for(const b of $('rtIdo').querySelectorAll('button')) b.onclick=()=>{const r=list[+b.dataset.i]; rtUnduh(r.rows,'sn-'+r.x.ido.replace(/[^\w-]/g,'')+'-'+r.x.tg.replace(/[^\d-]/g,'')+'.csv');};
+      const ket=r.stok?'<span class="chip tipis">Stok damage</span>':`<span class="chip ${n?'habis':'aman'}">${n?'Menunggu pick up':'Sudah di pick up'}</span>`;
+      const no=r.stok?'Belum ada IDO':esc(r.x.ido)+(kali.get(r.x.ido)>1?' <span class="chip tipis">nomor dipakai 2x, cek</span>':'');
+      return `<tr><td>${esc(r.x.tg)}</td><td>${no}</td><td>${esc(r.x.tj||'-')}</td><td class="num"><b>${nf(r.rows.length)}</b></td><td>${ket}</td><td><button class="btn" type="button" data-i="${i}">Unduh</button></td></tr>`;}).join('')+(list.length?'':'<tr><td colspan="6" class="empty">IDO tidak ditemukan.</td></tr>')+'</tbody>';
+  for(const b of $('rtIdo').querySelectorAll('button')) b.onclick=()=>{const r=list[+b.dataset.i]; rtUnduh(r.rows,'sn-'+(r.stok?'stok-damage-'+r.x.tj.replace(/[^\w]+/g,'-'):r.x.ido).replace(/[^\w-]/g,'')+'-'+r.x.tg.replace(/[^\d-]/g,'')+'.csv');};
 }
 function renderReturSn(){
   if(!RT.rows) return;
