@@ -164,7 +164,7 @@ main.wrap{padding-top:20px;padding-bottom:40px}
     <h2>Unduh daftar Serial Number</h2>
     <p class="hint">Pilih status dan area, lalu unduh seluruh SN yang sesuai sebagai file CSV yang bisa dibuka di Excel.</p>
     <div class="ctrl">
-      <label>Status SN<select id="dlSt"><option value="">Semua status</option><option value="Available">Masih stok (Available)</option><option value="Carry by Technician">Di teknisi (Carry by Technician)</option><option value="Instaled">Terpasang (Instaled)</option></select></label>
+      <label>Status SN<select id="dlSt"><option value="">Semua status</option><option value="Available">Masih stok (Available)</option><option value="Carry by Technician">Di teknisi (Carry by Technician)</option><option value="Instaled">Terpasang (Instaled)</option><option value="STOKDMG">Stok damage di gudang</option></select></label>
       <label>Area<select id="dlArea"><option value="">Semua area</option><option value="SUNTER">Sunter</option><option value="KELAPA GADING">Kelapa Gading</option></select></label>
       <div><button class="btn" id="dlBtn" type="button">Unduh SN (CSV)</button><span class="msg" id="dlMsg" role="status"></span></div>
     </div>
@@ -622,9 +622,11 @@ function dlRows(){
   return S.M.filter(x=>x.sn&&(!st||x.s===st)&&(!ar||st===AV||x.a===ar)).map(x=>({...x,k:byK.get(x.sn)||null}));
 }
 function updDl(){
-  const r=dlRows(), st=$('dlSt').value, ar=$('dlArea').value;
+  const st=$('dlSt').value, ar=$('dlArea').value;
+  $('dlArea').disabled=(st===AV||st==='STOKDMG');
+  if(st==='STOKDMG'){ $('dlCount').textContent=RT.rows?`${nf(RT.rows.filter(rtStok).length)} SN sesuai pilihan. Data dari tab IDO KE RC, tidak dibagi per area.`:'Data tab IDO KE RC belum terbaca.'; return; }
+  const r=dlRows();
   let t=`${nf(r.length)} SN sesuai pilihan.`;
-  $('dlArea').disabled=(st===AV);
   if(st===AV) t+=' SN yang masih stok belum punya area, jadi pilihan area tidak dipakai.';
   else if(ar&&st==='') t+=' SN yang masih stok belum punya area, jadi tidak ikut saat area dipilih.';
   $('dlCount').textContent=t;
@@ -632,6 +634,7 @@ function updDl(){
 function bindDl(){
   $('dlSt').onchange=updDl; $('dlArea').onchange=updDl;
   $('dlBtn').onclick=()=>{
+    if($('dlSt').value==='STOKDMG'){ if(RT.rows) rtUnduh(RT.rows.filter(rtStok),'sn-stok-damage.csv','dlMsg'); return; }
     const rows=dlRows(), head=['Serial number','Jenis barang','Status','Area','Tanggal masuk','Tanggal keluar','Teknisi','No INET/Telp'];
     const q=v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"', tx=v=>'="'+String(v==null?'':v).replace(/"/g,'""')+'"';
     const lines=[head.map(q).join(';')].concat(rows.map(x=>[tx(x.sn),q(x.p),q(x.s===INS?'Terpasang (Instaled)':x.s===CAR?'Di teknisi (Carry by Technician)':'Masih stok (Available)'),q(x.s===AV?'':x.a),q(fmt(x.d)),q(x.k?fmt(x.k.d):''),q(x.k?x.k.t:''),tx(x.k?x.k.inet:'')].join(';')));
