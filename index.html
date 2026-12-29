@@ -78,6 +78,7 @@ main.wrap{padding-top:20px;padding-bottom:40px}
       <button class="tab" role="tab" id="tab-laporan" aria-selected="false" aria-controls="panel-laporan" type="button">Laporan barang</button>
       <button class="tab" role="tab" id="tab-masuk" aria-selected="false" aria-controls="panel-masuk" type="button">Barang masuk</button>
       <button class="tab" role="tab" id="tab-peringkat" aria-selected="false" aria-controls="panel-peringkat" type="button">Trend barang</button>
+      <button class="tab" role="tab" id="tab-retur" aria-selected="false" aria-controls="panel-retur" type="button">Retur ke RC</button>
     </div>
   </nav>
 </aside>
@@ -294,6 +295,46 @@ td.wo{max-width:260px;overflow-wrap:anywhere;font-size:12.5px;color:var(--muted)
   <div class="card"><h2>Teknisi paling banyak mengambil barang</h2><div class="tw"><table id="rkAmbil"></table></div></div>
   <div class="card"><h2>Teknisi paling banyak membawa barang (Carry by Technician)</h2><p class="hint">Barang yang sudah diambil pada periode ini dan belum terpasang.</p><div class="tw"><table id="rkBawa"></table></div></div>
   <div class="card"><h2>Jenis barang paling banyak keluar</h2><div class="tw"><table id="rkJenis"></table></div></div>
+</section>
+
+<section class="panel" id="panel-retur" role="tabpanel" aria-labelledby="tab-retur" hidden>
+  <p id="rtWarn" role="status" style="margin:0 0 14px;padding:10px 14px;border-radius:8px;background:var(--warn-bg)">Memuat data tab IDO KE RC.</p>
+  <div class="tiles" id="rtTiles"></div>
+  <div class="two">
+    <div class="card"><h2>Per jenis barang</h2><div class="tw"><table id="rtJenis"></table></div></div>
+    <div class="card"><h2>Per tujuan</h2><div class="tw"><table id="rtTuju"></table></div></div>
+  </div>
+  <div class="gap"></div>
+  <div class="card">
+    <h2>Unduh SN per tujuan</h2>
+    <p class="hint" id="rtDlHint"></p>
+    <div class="ctrl">
+      <label>Tujuan<select id="rtDlT"></select></label>
+      <div><button class="btn primary" id="rtDlBtn" type="button">Unduh SN (CSV)</button><span class="msg" id="rtDlMsg" role="status"></span></div>
+    </div>
+  </div>
+  <div class="card">
+    <h2>Daftar IDO</h2>
+    <p class="hint">Yang terbaru ada di atas. Tombol Unduh mengambil SN pada IDO tersebut saja.</p>
+    <div class="ctrl" style="margin-bottom:12px">
+      <label>Cari No IDO<input type="search" id="rtCariIdo" placeholder="Contoh: 202612-0008"></label>
+    </div>
+    <div class="tw"><table id="rtIdo"></table></div>
+  </div>
+  <div class="card">
+    <div class="cardhead">
+      <div><h2>Daftar Serial Number retur</h2><p class="hint" id="rtHint"></p></div>
+      <div><button class="btn primary" id="rtCsv" type="button">Unduh SN (CSV)</button><span class="msg" id="rtMsg" role="status"></span></div>
+    </div>
+    <div class="ctrl" style="margin-bottom:12px">
+      <label>Cari SN / IDO / TRX<input type="search" id="rtQ" placeholder="Ketik atau scan"></label>
+      <label>No IDO<select id="rtI"></select></label>
+      <label>Tujuan<select id="rtT"></select></label>
+      <label>Keterangan<select id="rtK"></select></label>
+    </div>
+    <div class="tw"><table id="rtSn"></table></div>
+    <div class="more"><span id="rtMoreTxt"></span><button class="btn" id="rtMore" type="button" hidden>Tampilkan lebih banyak</button></div>
+  </div>
 </section>
 
 </main>
@@ -597,6 +638,103 @@ function bindDl(){
   };
 }
 
+/* ---------- retur ke RC (tab IDO KE RC) ---------- */
+const CSV_RC=CSV_MON.replace(/gid=\d+/,'gid=1930838359');
+const RT={rows:null,q:'',i:'',t:'',k:'',n:100};
+async function loadRetur(){
+  try{
+    const c=await getCsv(CSV_RC);
+    const h=(c[0]||[]).map(x=>x.trim().toUpperCase());
+    const at=['TGL','SN','TYPE','TUJUAN','IDO','SEYLINAR','STATUS','KETT'].map(n=>h.indexOf(n));
+    if(at.includes(-1)) throw new Error('judul kolom tidak cocok');
+    RT.rows=c.slice(1).map(r=>{
+      const [tg,sn,p,tj,ido,trx,st,ket]=at.map(i=>(r[i]||'').trim());
+      const m=/^(\d{1,2})[-\/](\d{1,2})[-\/](\d{4})$/.exec(tg);
+      return {tg,d:m?isoToSerial(m[3]+'-'+m[2].padStart(2,'0')+'-'+m[1].padStart(2,'0')):0,sn,p,tj,ido,trx,st,ket};
+    }).filter(x=>x.sn);
+    renderRetur();
+  }catch(e){
+    $('rtWarn').hidden=false;
+    $('rtWarn').textContent='Data IDO KE RC belum bisa dibaca ('+String((e&&e.message)||e).slice(0,60)+'). Pastikan tab itu sudah dipublikasikan ke web sebagai CSV, lalu tekan Perbarui.';
+  }
+}
+const rtTunggu=x=>x.ket.toUpperCase().includes('MENUNGGU');
+function rtFilter(){
+  const q=RT.q.trim().toLowerCase();
+  return (RT.rows||[]).filter(x=>(!RT.i||x.ido===RT.i)&&(!RT.t||x.tj===RT.t)&&(!RT.k||x.ket===RT.k)&&(!q||(x.sn+' '+x.ido+' '+x.trx).toLowerCase().includes(q))).sort((a,b)=>b.d-a.d);
+}
+function rtUnduh(rows,name,msg='rtMsg'){
+  const q=v=>'"'+String(v).replace(/"/g,'""')+'"', tx=v=>'="'+String(v).replace(/"/g,'""')+'"';
+  const head=['Tanggal','Serial number','Jenis barang','Tujuan','No IDO','No TRX','Status','Keterangan'];
+  const lines=[head.map(q).join(';')].concat(rows.map(x=>[q(x.tg),tx(x.sn),q(x.p),q(x.tj),q(x.ido),q(x.trx),q(x.st),q(x.ket)].join(';')));
+  saveCsv(name,'\ufeff'+lines.join('\r\n'),$(msg));
+}
+function rtRekap(id,label,key){
+  const m=new Map();
+  for(const x of RT.rows){ const r=m.get(x[key])||{n:0,w:0}; r.n++; if(rtTunggu(x))r.w++; m.set(x[key],r); }
+  $(id).innerHTML=`<thead><tr><th>${label}</th><th class="num">Total</th><th class="num">Menunggu</th></tr></thead><tbody>`+
+    [...m].sort((a,b)=>b[1].n-a[1].n).map(([k,r])=>`<tr><td>${esc(k)}</td><td class="num">${nf(r.n)}</td><td class="num">${nf(r.w)}</td></tr>`).join('')+
+    `<tr class="tot"><td>TOTAL</td><td class="num">${nf(RT.rows.length)}</td><td class="num">${nf(RT.rows.filter(rtTunggu).length)}</td></tr></tbody>`;
+}
+function renderRetur(){
+  const all=RT.rows, w=all.filter(rtTunggu).length;
+  $('rtWarn').hidden=true;
+  $('rtTiles').innerHTML=
+    tile('t-sisa','Total dikirim ke RC',nf(all.length),'unit')+
+    tile('','Sudah di pick up',nf(all.length-w),'unit')+
+    tile('t-dibawa','Menunggu pick up',nf(w),'unit')+
+    tile('','Jumlah IDO',nf(new Set(all.map(x=>x.ido)).size),'nomor');
+  rtRekap('rtJenis','Jenis barang','p'); rtRekap('rtTuju','Tujuan','tj');
+  renderRtIdo(); renderRtDl();
+  for(const [id,key,semua,f] of [['rtI','ido','Semua IDO','i'],['rtT','tj','Semua tujuan','t'],['rtK','ket','Semua keterangan','k']]){
+    const v=[...new Set(all.map(x=>x[key]))].sort();
+    if(!v.includes(RT[f])) RT[f]='';
+    $(id).innerHTML=`<option value="">${semua}</option>`+v.map(o=>`<option value="${esc(o)}">${esc(o)}</option>`).join('');
+    $(id).value=RT[f];
+  }
+  renderReturSn();
+}
+function rtDlRows(){ const t=$('rtDlT').value; return (RT.rows||[]).filter(x=>!t||x.tj===t).sort((a,b)=>b.d-a.d); }
+function renderRtDl(){
+  const lama=$('rtDlT').value, v=[...new Set(RT.rows.map(x=>x.tj))].sort();
+  $('rtDlT').innerHTML='<option value="">Semua tujuan (All)</option>'+v.map(o=>`<option value="${esc(o)}">${esc(o)}</option>`).join('');
+  $('rtDlT').value=v.includes(lama)?lama:'';
+  $('rtDlHint').textContent=`${nf(rtDlRows().length)} SN akan diunduh.`;
+}
+function renderRtIdo(){
+  if(!RT.rows) return;
+  const all=RT.rows, cari=$('rtCariIdo').value.trim().toLowerCase();
+  const g=new Map();
+  for(const x of all){ const k=[x.ido,x.d,x.tj].join('|'); const r=g.get(k)||{x,rows:[]}; r.rows.push(x); g.set(k,r); }
+  let list=[...g.values()].sort((a,b)=>b.x.d-a.x.d||b.x.ido.localeCompare(a.x.ido));
+  const kali=new Map(); for(const r of list) kali.set(r.x.ido,(kali.get(r.x.ido)||0)+1);
+  list=list.filter(r=>r.x.ido.toLowerCase().includes(cari));
+  $('rtIdo').innerHTML='<thead><tr><th>Tanggal</th><th>No IDO</th><th>Tujuan</th><th class="num">Qty</th><th>Keterangan</th><th></th></tr></thead><tbody>'+
+    list.map((r,i)=>{const n=r.rows.filter(rtTunggu).length;
+      return `<tr><td>${esc(r.x.tg)}</td><td>${esc(r.x.ido)}${kali.get(r.x.ido)>1?' <span class="chip tipis">nomor dipakai 2x, cek</span>':''}</td><td>${esc(r.x.tj)}</td><td class="num"><b>${nf(r.rows.length)}</b></td><td><span class="chip ${n?'habis':'aman'}">${n?'Menunggu pick up':'Sudah di pick up'}</span></td><td><button class="btn" type="button" data-i="${i}">Unduh</button></td></tr>`;}).join('')+(list.length?'':'<tr><td colspan="6" class="empty">IDO tidak ditemukan.</td></tr>')+'</tbody>';
+  for(const b of $('rtIdo').querySelectorAll('button')) b.onclick=()=>{const r=list[+b.dataset.i]; rtUnduh(r.rows,'sn-'+r.x.ido.replace(/[^\w-]/g,'')+'-'+r.x.tg.replace(/[^\d-]/g,'')+'.csv');};
+}
+function renderReturSn(){
+  if(!RT.rows) return;
+  const rows=rtFilter(), show=rows.slice(0,RT.n);
+  $('rtHint').textContent=`${nf(rows.length)} SN sesuai pilihan. Tombol unduh mengambil semuanya.`;
+  $('rtSn').innerHTML='<thead><tr><th>Tanggal</th><th>Serial number</th><th>Jenis barang</th><th>Tujuan</th><th>No IDO</th><th>Keterangan</th></tr></thead><tbody>'+
+    (show.map(x=>`<tr><td>${esc(x.tg)}</td><td class="sn">${esc(x.sn)}</td><td>${esc(x.p)}</td><td>${esc(x.tj)}</td><td>${esc(x.ido)}</td><td>${esc(x.ket)}</td></tr>`).join('')||'<tr><td colspan="6" class="empty">Tidak ada yang cocok.</td></tr>')+'</tbody>';
+  $('rtMoreTxt').textContent=rows.length>show.length?`Menampilkan ${nf(show.length)} dari ${nf(rows.length)}`:'';
+  $('rtMore').hidden=rows.length<=show.length;
+}
+function bindRetur(){
+  $('tab-retur').onclick=()=>showTab('retur');
+  $('rtQ').oninput=e=>{RT.q=e.target.value;RT.n=100;renderReturSn();};
+  for(const [id,f] of [['rtI','i'],['rtT','t'],['rtK','k']]) $(id).onchange=e=>{RT[f]=e.target.value;RT.n=100;renderReturSn();};
+  $('rtMore').onclick=()=>{RT.n+=100;renderReturSn();};
+  $('rtCariIdo').oninput=renderRtIdo;
+  $('rtDlT').onchange=()=>{ if(RT.rows) $('rtDlHint').textContent=`${nf(rtDlRows().length)} SN akan diunduh.`; };
+  $('rtDlBtn').onclick=()=>{ const t=$('rtDlT').value; if(RT.rows) rtUnduh(rtDlRows(),'sn-retur-'+(t?t.replace(/[^\w]+/g,'-'):'semua-tujuan')+'.csv','rtDlMsg'); };
+  $('rtCsv').onclick=()=>{ if(RT.rows) rtUnduh(rtFilter(),'sn-retur-rc.csv'); };
+  $('refreshBtn').addEventListener('click',loadRetur);
+}
+
 /* ---------- laporan ---------- */
 function setPreset(p){
   const last=S.lastDay, t=todaySerial(); P.preset=p;
@@ -722,7 +860,7 @@ function renderStatus(){
 }
 function renderAll(){ renderStatus(); renderStok(); renderMasuk(); renderPeringkat(); if(!P.from) setPreset(P.preset); renderLaporan(); }
 function showTab(name){
-  for(const n of ['stok','laporan','masuk','peringkat']){ $('panel-'+n).hidden=n!==name; $('tab-'+n).setAttribute('aria-selected',String(n===name)); }
+  for(const n of ['stok','laporan','masuk','peringkat','retur']){ $('panel-'+n).hidden=n!==name; $('tab-'+n).setAttribute('aria-selected',String(n===name)); }
   try{ if(location.hash!=='#'+name) history.replaceState(null,'','#'+name); }catch(e){}
   try{ localStorage.setItem('wl-tab',name); }catch(e){}
 }
@@ -735,7 +873,7 @@ async function refresh(){
 function bind(){
   bindDl(); getDl();
   $('tab-stok').onclick=()=>showTab('stok'); $('tab-laporan').onclick=()=>showTab('laporan'); $('tab-masuk').onclick=()=>showTab('masuk'); bindMasuk(); $('tab-peringkat').onclick=()=>showTab('peringkat'); $('rkP').onchange=renderPeringkat;
-  addEventListener('hashchange',()=>{const h=location.hash.slice(1); if(h==='stok'||h==='laporan'||h==='masuk'||h==='peringkat') showTab(h);});
+  addEventListener('hashchange',()=>{const h=location.hash.slice(1); if(h==='stok'||h==='laporan'||h==='masuk'||h==='peringkat'||h==='retur') showTab(h);});
   $('refreshBtn').onclick=refresh;
   $('thr').oninput=()=>{try{localStorage.setItem('wl-thr',$('thr').value)}catch(e){} renderStok();};
   for(const b of document.querySelectorAll('#presets .preset')) b.onclick=()=>{P.shown=100;setPreset(b.dataset.p);renderLaporan();};
@@ -765,9 +903,9 @@ function bind(){
 if('serviceWorker' in navigator&&location.protocol.startsWith('http')){ addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{})); }
 (async function start(){
   try{ const t=localStorage.getItem('wl-thr'); if(t!==null) $('thr').value=t; }catch(e){}
-  bind();
+  bind(); bindRetur(); loadRetur();
   let tab='stok'; try{ tab=localStorage.getItem('wl-tab')||'stok'; }catch(e){}
-  const h=location.hash.slice(1); if(h==='stok'||h==='laporan'||h==='masuk'||h==='peringkat') tab=h;
+  const h=location.hash.slice(1); if(h==='stok'||h==='laporan'||h==='masuk'||h==='peringkat'||h==='retur') tab=h;
   showTab(tab);
   try{ await loadSnapshot(); }catch(e){ $('srcText').textContent='Data cadangan tidak terbaca'; }
   if(S.K.length||S.M.length) renderAll();
