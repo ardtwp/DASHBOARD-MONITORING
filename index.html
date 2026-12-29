@@ -78,7 +78,7 @@ main.wrap{padding-top:20px;padding-bottom:40px}
       <button class="tab" role="tab" id="tab-laporan" aria-selected="false" aria-controls="panel-laporan" type="button">Laporan barang</button>
       <button class="tab" role="tab" id="tab-masuk" aria-selected="false" aria-controls="panel-masuk" type="button">Barang masuk</button>
       <button class="tab" role="tab" id="tab-peringkat" aria-selected="false" aria-controls="panel-peringkat" type="button">Trend barang</button>
-      <button class="tab" role="tab" id="tab-retur" aria-selected="false" aria-controls="panel-retur" type="button">Retur ke RC</button>
+      <button class="tab" role="tab" id="tab-retur" aria-selected="false" aria-controls="panel-retur" type="button">Transaksi Antar Gudang</button>
     </div>
   </nav>
 </aside>
@@ -323,7 +323,7 @@ td.wo{max-width:260px;overflow-wrap:anywhere;font-size:12.5px;color:var(--muted)
   </div>
   <div class="card">
     <div class="cardhead">
-      <div><h2>Daftar Serial Number retur</h2><p class="hint" id="rtHint"></p></div>
+      <div><h2>Daftar Serial Number TAG</h2><p class="hint" id="rtHint"></p></div>
       <div><button class="btn primary" id="rtCsv" type="button">Unduh SN (CSV)</button><span class="msg" id="rtMsg" role="status"></span></div>
     </div>
     <div class="ctrl" style="margin-bottom:12px">
@@ -580,7 +580,7 @@ function renderStok(){
     tile('','Total barang masuk',nf(masuk),'Semua SN yang pernah diterima')+
     tile('','Total barang keluar',nf(ins+car),`Terpasang ${nf(ins)} · dibawa teknisi ${nf(car)}`)+
     tile('t-dibawa','Dibawa teknisi',nf(car),'Sudah keluar, belum terpasang')+
-    tile('','Stok damage',RT.rows?nf(RT.rows.filter(rtStok).length):'-','Di gudang, belum dikirim ke RC');
+    tile('','Stok damage di gudang',RT.rows?nf(RT.rows.filter(rtStok).length):'-','');
   const thr=Math.max(0,parseInt($('thr').value,10)||0);
   const sev=r=>r.av===0?0:(r.av<=thr?1:2);
   rows.sort((a,b)=>b.av-a.av||b.masuk-a.masuk);
@@ -684,8 +684,8 @@ function renderRetur(){
   const all=RT.rows, kirim=rtKirim(), w=kirim.filter(rtTunggu).length, st=all.length-kirim.length;
   $('rtWarn').hidden=true;
   $('rtTiles').innerHTML=
-    tile('t-dibawa','Stok damage di gudang',nf(st),'Belum dikirim ke RC')+
-    tile('t-sisa','Total dikirim ke RC',nf(kirim.length),'unit')+
+    tile('t-dibawa','Stok damage di gudang',nf(st),'')+
+    tile('t-sisa','Total TAG',nf(kirim.length),'unit')+
     tile('','Sudah di pick up',nf(kirim.length-w),'unit')+
     tile('t-dibawa','Menunggu pick up',nf(w),'unit')+
     tile('','Jumlah IDO',nf(new Set(kirim.map(x=>x.ido).filter(Boolean)).size),'nomor');
@@ -742,8 +742,8 @@ function bindRetur(){
   $('rtMore').onclick=()=>{RT.n+=100;renderReturSn();};
   $('rtCariIdo').oninput=renderRtIdo;
   $('rtDlT').onchange=()=>{ if(RT.rows) $('rtDlHint').textContent=`${nf(rtDlRows().length)} SN akan diunduh.`; };
-  $('rtDlBtn').onclick=()=>{ const t=$('rtDlT').value; if(RT.rows) rtUnduh(rtDlRows(),'sn-retur-'+(t==='__stok'?'stok-damage':t?t.replace(/[^\w]+/g,'-'):'semua-tujuan')+'.csv','rtDlMsg'); };
-  $('rtCsv').onclick=()=>{ if(RT.rows) rtUnduh(rtFilter(),'sn-retur-rc.csv'); };
+  $('rtDlBtn').onclick=()=>{ const t=$('rtDlT').value; if(RT.rows) rtUnduh(rtDlRows(),'sn-tag-'+(t==='__stok'?'stok-damage':t?t.replace(/[^\w]+/g,'-'):'semua-tujuan')+'.csv','rtDlMsg'); };
+  $('rtCsv').onclick=()=>{ if(RT.rows) rtUnduh(rtFilter(),'sn-tag.csv'); };
   $('refreshBtn').addEventListener('click',loadRetur);
 }
 
